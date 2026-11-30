@@ -23,7 +23,16 @@ No PowerShell, crie o ambiente com `python -m venv .venv` e ative com `.\.venv\S
 
 Para habilitar a análise, use `.env.example` como modelo para criar um `.env` local, ou use seu arquivo existente. Configure `GEMINI_API_KEY` sem versionar o arquivo. `GEMINI_MODEL` é opcional e assume `gemini-3.5-flash-lite`. A validação local funciona sem chave.
 
-Abra o endereço exibido pelo Streamlit, envie [a ata fictícia](examples/ata_reuniao.txt) e selecione **Analisar com Gemini**. As tarefas do [catálogo de demonstração](examples/demo_tasks.py) são exibidas na página.
+Abra o endereço exibido pelo Streamlit, envie [a ata fictícia](examples/ata_reuniao.txt) em **Análise de documentos** e selecione **Analisar com Gemini**. A barra lateral dá acesso à revisão e ao [catálogo de demonstração](examples/demo_tasks.py).
+
+## Revisão humana e execução local
+
+1. Compare o valor atual com a proposta em **Revisão de sugestões**. Use os indicadores e o filtro para acompanhar as decisões. Todos os itens começam pendentes. Os alertas aparecem no card, e a evidência e a justificativa ficam em uma seção expansível.
+2. Clique em **Editar** e depois em **Salvar edição** para corrigir o valor antes de decidir. Prazos usam `AAAA-MM-DD`. Títulos, responsáveis e status aceitam texto de uma linha, com até 300 caracteres. Campos vazios não são aceitos nesta etapa. A interface preserva a proposta original e identifica o valor manual, que passa por verificações locais. A justificativa e os alertas do Validador se referem à proposta original.
+3. Escolha **Aprovar** ou **Rejeitar**. Para aprovar uma proposta com alertas, confirme que os examinou e decidiu prosseguir com o valor em revisão. Uma proposta aprovada ainda pode ser rejeitada antes da aplicação.
+4. Confira a lista selecionada e clique em **Aplicar alterações aprovadas**. O Executor compara cada campo com o valor exibido na revisão, bloqueia propostas aprovadas duplicadas ou conflitantes para o mesmo campo e registra o resultado de cada tentativa. Uma tentativa com falha permanece aprovada com erro registrado. Para reconsiderá-la, inicie uma nova análise.
+
+A execução altera apenas o catálogo fictício da sessão. As decisões, os resultados e o catálogo atualizado são mantidos durante os reruns do Streamlit. Uma nova análise descarta a rodada de revisão anterior e consulta o catálogo atualizado. Revisar e executar usam apenas código local. O estado se perde ao encerrar a sessão, pois esta etapa usa memória e o Trello permanece para uma etapa futura.
 
 ## Arquitetura
 
@@ -32,10 +41,13 @@ Abra o endereço exibido pelo Streamlit, envie [a ata fictícia](examples/ata_re
 | `app.py` e `.streamlit/config.toml` | Entrada de documentos, mensagens de validação, prévia e tema visual. |
 | `services/documents.py` | Leitura UTF-8 e validação compartilhada entre a interface e o orquestrador. |
 | `models/tasks.py` | Tarefas, evidências, sugestões, resultados de validação e estados de aprovação. |
+| `models/review.py` | Proposta original, valor manual, tarefa no momento da revisão e histórico de execução da rodada. |
 | `agents/contracts.py` e `agents/gemini_agents.py` | Contratos e implementações do Analista e do Validador. |
 | `services/gemini.py` | Configuração do Google Gen AI SDK, chamadas de ferramentas e validação de respostas JSON. |
 | `services/task_catalog.py` | Busca local de tarefas por ID ou título, somente leitura. |
 | `workflows/analysis.py` e `workflows/orchestrator.py` | Configuração da análise e encaminhamento das propostas à revisão humana. |
+| `review_ui.py` e `services/review.py` | Controles de revisão e validação determinística das decisões. |
+| `services/executor.py` | Aplicação local com verificação do valor atual e registro de sucessos e falhas. Recebe o catálogo e a rodada e devolve ambos atualizados, independentemente da interface e dos agentes. |
 
 Cada agente recebe o documento como dado separado das instruções do sistema. O Analista escolhe a consulta local e só pode propor alterações para tarefas retornadas pela ferramenta. O código exige evidência literal e valida os campos e as datas antes de construir a proposta. O Validador confere localmente a existência da tarefa, a evidência e a redundância. Para as propostas que passam nas verificações locais, o Validador consulta as tarefas correspondentes e avalia o lote em uma única chamada. O próprio código associa cada resposta à proposta pelo índice. A validação semântica usa o contexto do documento para apontar ambiguidades, contradições e valores sem suporte. Uma proposta fundamentada pode ter uma lista de alertas vazia e permanecer pendente de aprovação humana.
 
@@ -49,10 +61,9 @@ Referências oficiais do Gemini sobre [chamadas de funções](https://ai.google.
 python -m pytest -q
 ```
 
-Os testes executam sem chave e sem rede. Eles cobrem entrada e validação de documentos, consultas locais, respostas inválidas, erros da API e encaminhamento das propostas à revisão pendente.
+Os testes executam sem chave e sem rede. Eles cobrem entrada e análise de documentos, revisão humana, edições inválidas, conflitos, valores desatualizados, execução única e persistência da interface entre reruns.
 
 ## Próximas etapas
 
 - Consultar tarefas do Trello e persistir propostas e decisões em SQLite.
-- Implementar a edição, aprovação e rejeição de propostas na interface.
 - Implementar o Executor do Trello e verificar a aprovação humana antes de cada alteração externa.

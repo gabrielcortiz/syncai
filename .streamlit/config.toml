@@ -1,10 +1,18 @@
 [theme]
 base = "light"
-primaryColor = "#2458B0"
-backgroundColor = "#F8F9FC"
-secondaryBackgroundColor = "#EEF2F8"
-textColor = "#192842"
+primaryColor = "#1D55C5"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F1F5FB"
+textColor = "#142440"
+borderColor = "#D8E2F0"
+baseRadius = "0.65rem"
 font = "sans serif"
+
+[theme.sidebar]
+primaryColor = "#93B9FF"
+backgroundColor = "#10213D"
+secondaryBackgroundColor = "#1B3255"
+textColor = "#F0F5FF"
 
 [server]
 maxUploadSize = 1
