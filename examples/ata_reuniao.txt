@@ -1,0 +1,15 @@
+Ata de reunião — Projeto Portal Acadêmico
+Data: 26/11/2026
+Participantes fictícios: Ana Ribeiro, Bruno Costa e Camila Lima
+
+1. PORTAL-12 — Revisar formulário de matrícula
+Ana Ribeiro assumirá a revisão do formulário. O prazo combinado é 04/12/2026
+e a tarefa deve passar para Em andamento.
+
+2. PORTAL-18 — Publicar calendário de matrículas
+Bruno Costa confirmou que o calendário foi publicado. A equipe decidiu
+mover a tarefa para Concluída.
+
+3. PORTAL-23 — Atualizar perguntas frequentes
+Camila Lima apresentou a proposta de atualização. O dia 10/12/2026 foi
+mencionado como possibilidade, mas o prazo ainda precisa de confirmação.
