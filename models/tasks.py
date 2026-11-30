@@ -44,6 +44,7 @@ class Suggestion:
 class ValidationResult:
     suggestion: Suggestion
     issues: tuple[str, ...] = ()
+    justification: str = ""
 
 
 @dataclass(frozen=True)
