@@ -2,6 +2,27 @@
 
 O SyncAI é um projeto acadêmico individual de Engenharia de Software da UNIPAMPA para o Marco 3 da disciplina de Laboratório de Engenharia de Software Aplicada em Negócios I. Seu objetivo é reduzir o trabalho manual de atualização de tarefas em ferramentas como o Trello a partir de atas e outros documentos de projeto. Toda alteração externa dependerá da aprovação humana da proposta correspondente.
 
+## Demonstração
+
+O SyncAI identifica no documento analisado que a tarefa "implementar tela de login" foi concluída e propõe mover o cartão para **Concluído**. A alteração só é aplicada no Trello após a aprovação humana.
+
+![Tela Revisão de sugestões do SyncAI com a proposta de mudar o status da tarefa "implementar tela de login" de "Em andamento" para "Concluído", com evidência, justificativa e botões Aprovar, Editar e Rejeitar](docs/images/revisao-sugestoes.png)
+
+<table>
+  <tr>
+    <th>Antes da aprovação</th>
+    <th>Depois da aprovação</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/trello-antes.png" alt="Quadro do Trello antes da aprovação, com o cartão &quot;implementar tela de login&quot; na lista Em andamento"></td>
+    <td><img src="docs/images/trello-depois.png" alt="Quadro do Trello depois da aprovação, com o cartão &quot;implementar tela de login&quot; na lista Concluído"></td>
+  </tr>
+</table>
+
+A seção **Histórico** registra cada sugestão com a decisão humana e o resultado da execução.
+
+![Tela Histórico do SyncAI com três registros do Trello; o cabeçalho da tabela e a primeira linha, referente à tarefa "implementar tela de login" executada, estão destacados](docs/images/historico.png)
+
 ## Funcionalidades
 
 A interface Streamlit aceita arquivos TXT em UTF-8, com ou sem BOM, e texto colado manualmente. Após a validação, o conteúdo é exibido como texto simples. O limite é de 1 MB (1.000.000 bytes) por documento. Arquivos com extensão diferente de TXT, codificação inválida, conteúdo vazio ou caracteres de controle inválidos geram mensagens de erro.
