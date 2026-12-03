@@ -128,7 +128,7 @@ def _render_analysis(tasks: tuple[Task, ...], version: int) -> None:
 
 
 def _reload_trello() -> None:
-    for key in ("local_tasks", "review_batch", "active_editor", "review_filter"):
+    for key in ("local_tasks", "trello_error", "review_batch", "active_editor", "review_filter"):
         st.session_state.pop(key, None)
     st.session_state["review_version"] = st.session_state.get("review_version", 0) + 1
 
@@ -149,13 +149,17 @@ def _load_catalog() -> tuple[Task, ...]:
     with st.sidebar:
         st.caption("Catálogo: quadro do Trello")
         st.button("Recarregar do Trello", key="reload-trello", on_click=_reload_trello)
-    if "local_tasks" not in st.session_state:
+    # Após uma falha, não tenta de novo a cada rerun: só o botão "Recarregar do Trello" limpa o erro.
+    if "local_tasks" not in st.session_state and "trello_error" not in st.session_state:
         try:
             with st.spinner("Carregando cartões do Trello…"), TrelloService(config) as service:
                 st.session_state["local_tasks"] = service.fetch_tasks()
         except TrelloError as error:
-            st.sidebar.error(str(error))
-            return ()
+            st.session_state["trello_error"] = str(error)
+    if "trello_error" in st.session_state:
+        st.sidebar.error(st.session_state["trello_error"])
+        st.sidebar.caption("Use **Recarregar do Trello** para tentar novamente.")
+        return ()
     return st.session_state["local_tasks"]
 
 

@@ -139,3 +139,69 @@ def test_config_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TRELLO_API_TOKEN", "t")
     monkeypatch.setenv("TRELLO_BOARD_ID", "b")
     assert TrelloConfig.from_env().board_id == "b"
+
+
+def test_apply_blocks_assignee_change_on_card_with_multiple_members() -> None:
+    fake = FakeTrello()
+    fake.card["idMembers"] = ["M1", "M2"]
+    with fake.service() as service:
+        (task,) = service.fetch_tasks()
+        with pytest.raises(TrelloError, match="mais de um responsável"):
+            service.apply(task, TaskField.ASSIGNEE, "Bruno Costa")
+        assert not any(request.method == "PUT" for request in fake.requests)
+        service.apply(task, TaskField.TITLE, "Outro título")  # outros campos seguem permitidos
+    assert fake.card["idMembers"] == ["M1", "M2"]
+
+
+@pytest.mark.parametrize(
+    "corrupt",
+    [
+        lambda fake: fake.card.pop("shortLink"),
+        lambda fake: fake.card.update(idMembers="M1"),
+        lambda fake: fake.card.update(due="não é data"),
+        lambda fake: fake.card.update(name=None),
+    ],
+)
+def test_incomplete_cards_become_safe_errors(corrupt) -> None:
+    fake = FakeTrello()
+    corrupt(fake)
+    with fake.service() as service, pytest.raises(TrelloError, match="incompletos ou inesperados"):
+        service.fetch_tasks()
+
+
+@pytest.mark.parametrize(
+    "path, body",
+    [
+        ("/1/boards/QUADRO/cards", {"erro": "x"}),
+        ("/1/boards/QUADRO/lists", [{"nome": "sem id"}]),
+        ("/1/boards/QUADRO/members", "texto"),
+    ],
+)
+def test_unexpected_board_payloads_become_safe_errors(path: str, body: object) -> None:
+    fake = FakeTrello()
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=body) if request.url.path == path else fake(request)
+
+    with TrelloService(CONFIG, httpx2.MockTransport(handler)) as service:
+        with pytest.raises(TrelloError, match="incompletos ou inesperados"):
+            service.fetch_tasks()
+
+
+def test_executor_records_incomplete_write_response_without_crashing() -> None:
+    fake = FakeTrello()
+    document = "Formulário vai para Em andamento."
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        response = fake(request)
+        return httpx2.Response(200, json={"id": "C1"}) if request.method == "PUT" else response
+
+    with TrelloService(CONFIG, httpx2.MockTransport(handler)) as service:
+        tasks = service.fetch_tasks()
+        review = Review(ValidationResult(Suggestion("abc123", TaskField.STATUS, "Em andamento", Evidence(document))))
+        batch = start_review(document, (review,), tasks)
+        batch = replace(batch, reviews=tuple(approve_review(document, r, False) for r in batch.reviews))
+        _, completed = execute_approved(tasks, batch, service.apply)
+
+    assert "incompletos ou inesperados" in completed.execution_results[0].error
+    assert completed.reviews[0].status is not ApprovalStatus.EXECUTED

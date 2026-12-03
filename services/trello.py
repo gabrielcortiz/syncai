@@ -16,6 +16,7 @@ from services.executor import ApplyError
 API_URL = "https://api.trello.com/1"
 DEFAULT_TIMEZONE = "America/Sao_Paulo"
 _CARD_FIELDS = "name,due,idList,idMembers,shortLink,closed"
+_INVALID_RESPONSE = "O Trello retornou dados incompletos ou inesperados. Recarregue o quadro e tente novamente."
 # Prazos sem horário são gravados ao meio-dia local para não mudarem de dia ao converter para UTC.
 _DUE_TIME = time(12, 0)
 
@@ -117,10 +118,15 @@ class TrelloService:
             board = self._config.board_id
             lists = self._request("GET", f"/boards/{board}/lists", fields="name")
             members = self._request("GET", f"/boards/{board}/members", fields="fullName,username")
-            self._board = _Board(
-                {item["id"]: item["name"] for item in lists},
-                {item["id"]: item.get("fullName") or item["username"] for item in members},
-            )
+            try:
+                if not isinstance(lists, list) or not isinstance(members, list):
+                    raise TypeError
+                self._board = _Board(
+                    {str(item["id"]): str(item["name"]) for item in lists},
+                    {str(item["id"]): str(item.get("fullName") or item["username"]) for item in members},
+                )
+            except (KeyError, TypeError, AttributeError):
+                raise TrelloError(_INVALID_RESPONSE) from None
         return self._board
 
     def _due_date(self, raw: str | None) -> date | None:
@@ -129,28 +135,46 @@ class TrelloService:
         moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         return moment.astimezone(self._config.timezone).date()
 
-    def _task(self, card: dict) -> Task:
+    def _task(self, card: object) -> Task:
         board = self._load_board()
-        members = sorted(board.members[mid] for mid in card.get("idMembers", ()) if mid in board.members)
-        return Task(
-            id=card["shortLink"],
-            title=card["name"],
-            assignee=", ".join(members) or None,
-            due_date=self._due_date(card.get("due")),
-            status=board.lists.get(card.get("idList", "")),
-        )
+        try:
+            if not isinstance(card, dict):
+                raise TypeError
+            member_ids = card.get("idMembers") or []
+            if not isinstance(member_ids, list):
+                raise TypeError
+            members = sorted(board.members[mid] for mid in member_ids if mid in board.members)
+            short_link, name = card["shortLink"], card["name"]
+            if not isinstance(short_link, str) or not short_link or not isinstance(name, str):
+                raise TypeError
+            return Task(
+                id=short_link,
+                title=name,
+                assignee=", ".join(members) or None,
+                due_date=self._due_date(card.get("due")),
+                status=board.lists.get(card.get("idList") or ""),
+            )
+        except (KeyError, TypeError, AttributeError, ValueError):
+            raise TrelloError(_INVALID_RESPONSE) from None
 
     def fetch_tasks(self) -> tuple[Task, ...]:
         cards = self._request(
             "GET", f"/boards/{self._config.board_id}/cards", filter="open", fields=_CARD_FIELDS
         )
+        if not isinstance(cards, list):
+            raise TrelloError(_INVALID_RESPONSE)
         return tuple(self._task(card) for card in cards)
 
-    def fetch_task(self, task_id: str) -> Task:
+    def _fetch_card(self, task_id: str) -> dict:
         card = self._request("GET", f"/cards/{task_id}", fields=_CARD_FIELDS)
+        if not isinstance(card, dict):
+            raise TrelloError(_INVALID_RESPONSE)
         if card.get("closed"):
             raise TrelloError("O cartão foi arquivado no Trello.")
-        return self._task(card)
+        return card
+
+    def fetch_task(self, task_id: str) -> Task:
+        return self._task(self._fetch_card(task_id))
 
     def _param(self, field: TaskField, value: FieldValue) -> tuple[str, str]:
         board = self._load_board()
@@ -176,9 +200,16 @@ class TrelloService:
 
     def apply(self, expected: Task, field: TaskField, value: FieldValue) -> Task:
         """Grava um campo depois de confirmar que o cartão ainda tem o valor exibido na revisão."""
-        current = self.fetch_task(expected.id)
+        card = self._fetch_card(expected.id)
+        current = self._task(card)
         if getattr(current, field.value) != getattr(expected, field.value):
             raise TrelloError("O cartão foi alterado no Trello desde a revisão. Recarregue o quadro.")
+        # Gravar idMembers substitui todos os membros: com mais de um, a troca seria ambígua.
+        if field is TaskField.ASSIGNEE and len(card.get("idMembers") or []) > 1:
+            raise TrelloError(
+                "O cartão tem mais de um responsável no Trello. Para não remover membros, "
+                "ajuste os responsáveis diretamente no Trello."
+            )
         name, param = self._param(field, value)
         card = self._request("PUT", f"/cards/{expected.id}", **{name: param})
         return self._task(card)

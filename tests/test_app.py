@@ -175,3 +175,31 @@ def test_catalog_comes_from_trello_when_configured(monkeypatch: pytest.MonkeyPat
     assert not app.exception
     assert app.button(key="reload-trello")
     assert app.dataframe[0].value["Identificador"].tolist() == ["abc123"]
+
+
+def test_trello_load_failure_is_not_retried_until_manual_reload(monkeypatch: pytest.MonkeyPatch) -> None:
+    from models.tasks import Task
+    from services.trello import TrelloError, TrelloService
+
+    for name, value in (("TRELLO_API_KEY", "k"), ("TRELLO_API_TOKEN", "t"), ("TRELLO_BOARD_ID", "b")):
+        monkeypatch.setenv(name, value)
+    calls = []
+
+    def fetch(self):
+        calls.append(1)
+        if len(calls) == 1:
+            raise TrelloError("Falha de conexão com o Trello.")
+        return (Task("abc123", "Cartão real"),)
+
+    monkeypatch.setattr(TrelloService, "fetch_tasks", fetch)
+    app = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
+    app.sidebar.radio(key="section").set_value("Catálogo de tarefas").run()
+
+    assert not app.exception
+    assert len(calls) == 1
+    assert any("Falha de conexão" in error.value for error in app.sidebar.error)
+
+    app.button(key="reload-trello").click().run()
+    assert len(calls) == 2
+    assert not app.sidebar.error
+    assert app.dataframe[0].value["Identificador"].tolist() == ["abc123"]
