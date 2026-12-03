@@ -161,6 +161,28 @@ def test_review_and_local_execution_persist_across_reruns(monkeypatch: pytest.Mo
     assert analyze_mock.call_count == 2
     assert analyze_mock.call_args.args[1][0].status == "Em revisão"
 
+    from services.history import HistoryStore
+
+    rows = HistoryStore().records()
+    assert len(rows) == 6  # duas análises, três sugestões cada, apesar de dezenas de reruns
+    first = {row["position"]: row for row in rows if row["analysis_id"] == 1}
+    assert (first[0]["state"], first[0]["proposed_value"], first[0]["manual_value"]) == (
+        "executed", "Em andamento", "Em revisão"
+    )
+    assert (first[0]["previous_value"], first[0]["source"]) == ("A fazer", "simulado")
+    assert first[0]["executed_at"] and first[0]["alerts"] == "Confira a transição."
+    assert [first[1]["state"], first[2]["state"]] == ["rejected", "pending"]
+    assert all(document not in str(row) for row in rows)
+
+    app.sidebar.radio(key="section").set_value("Histórico").run()
+    assert not app.exception
+    assert len(app.dataframe[0].value) == 6
+    app.selectbox(key="history_state").set_value("Executada").run()
+    executed = app.dataframe[0].value.iloc[0]
+    assert (executed["Estado"], executed["Origem"], executed["Valor manual"]) == (
+        "Executada", "Catálogo simulado", "Em revisão"
+    )
+
 
 def test_catalog_comes_from_trello_when_configured(monkeypatch: pytest.MonkeyPatch) -> None:
     from models.tasks import Task

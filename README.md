@@ -43,6 +43,12 @@ Sem Trello configurado, a execução altera apenas o catálogo fictício da sess
 
 O SyncAI lê os cartões abertos do quadro e usa o código curto do cartão como identificador. O nome do cartão é o título, a lista é o status, os membros são o responsável e o prazo é convertido para data no fuso `TRELLO_TIMEZONE` (padrão `America/Sao_Paulo`). Ao aplicar uma alteração aprovada, o Executor relê o cartão e só grava se o campo ainda tiver o valor exibido na revisão. Status e responsável precisam corresponder exatamente a uma lista ou a um membro do quadro (sem diferenciar maiúsculas e minúsculas); não há correspondência aproximada, então um status sugerido como "Feito" não é aplicado a uma lista chamada "Concluído". Para não remover membros, a alteração de responsável é bloqueada quando o cartão tem mais de um membro. Respostas incompletas do Trello são informadas como erro, sem interromper o app. Se o carregamento do quadro falhar, o app não tenta de novo automaticamente: use **Recarregar do Trello**. A chave e o token vão no cabeçalho `Authorization`, nunca na URL.
 
+## Histórico
+
+Cada análise e suas sugestões ficam gravadas em SQLite (módulo nativo `sqlite3`), no arquivo local `syncai.db` (ignorado pelo Git; o caminho pode ser alterado com `SYNCAI_DB_PATH`). São registrados a origem (catálogo simulado ou Trello), a data/hora, o identificador e o título da tarefa, o campo, o valor anterior, a proposta original, o valor manual (quando houver edição), a evidência, a justificativa, os alertas, a decisão humana com data/hora e o resultado da execução. Falhas de execução ficam no estado **Falha na execução**, com a mensagem de erro, e nunca como executadas.
+
+A análise é registrada uma vez, ao clicar em **Analisar com Gemini**; os reruns do Streamlit apenas atualizam as mesmas linhas. A seção **Histórico** do menu lateral lista os registros com filtros por estado e origem e se mantém após reiniciar o app. O documento integral e as credenciais não são armazenados, apenas o tamanho do documento e o trecho usado como evidência.
+
 ## Arquitetura
 
 | Componente | Responsabilidade |
@@ -57,6 +63,7 @@ O SyncAI lê os cartões abertos do quadro e usa o código curto do cartão como
 | `workflows/analysis.py` e `workflows/orchestrator.py` | Configuração da análise e encaminhamento das propostas à revisão humana. |
 | `review_ui.py` e `services/review.py` | Controles de revisão e validação determinística das decisões. |
 | `services/executor.py` | Aplicação com verificação do valor atual e registro de sucessos e falhas. Recebe o catálogo, a rodada e a função de gravação (local ou Trello) e devolve o catálogo e a rodada atualizados. |
+| `services/history.py` | Persistência do histórico em SQLite, separada da interface: registro de análises, atualização idempotente de decisões e execuções e consulta com filtros. |
 | `services/trello.py` | Cliente da API REST do Trello: leitura do quadro e gravação de campos aprovados com verificação de conflito. |
 
 Cada agente recebe o documento como dado separado das instruções do sistema. O Analista escolhe a consulta local e só pode propor alterações para tarefas retornadas pela ferramenta. O código exige evidência literal e valida os campos e as datas antes de construir a proposta. O Validador confere localmente a existência da tarefa, a evidência e a redundância. Para as propostas que passam nas verificações locais, o Validador consulta as tarefas correspondentes e avalia o lote em uma única chamada. O próprio código associa cada resposta à proposta pelo índice. A validação semântica usa o contexto do documento para apontar ambiguidades, contradições e valores sem suporte. Uma proposta fundamentada pode ter uma lista de alertas vazia e permanecer pendente de aprovação humana.
@@ -71,8 +78,7 @@ Referências oficiais do Gemini sobre [chamadas de funções](https://ai.google.
 python -m pytest -q
 ```
 
-Os testes executam sem chave e sem rede; o Trello é simulado e as variáveis `TRELLO_*` do `.env` são ignoradas. Eles cobrem entrada e análise de documentos, revisão humana, edições inválidas, conflitos, valores desatualizados, execução única e persistência da interface entre reruns.
+Os testes executam sem chave e sem rede; o Trello é simulado e as variáveis `TRELLO_*` do `.env` são ignoradas. Eles cobrem entrada e análise de documentos, revisão humana, edições inválidas, conflitos, valores desatualizados, execução única, persistência da interface entre reruns e o histórico em SQLite, sempre em bancos temporários.
 
 ## Próximas etapas
 
-- Persistir propostas, decisões e histórico de execuções em SQLite.

@@ -18,16 +18,11 @@ Python, Streamlit, Gemini (gemini-3.5-flash-lite), Pydantic, pytest, Git e WSL.
 - Executor: aplica alterações autorizadas.
 
 ## Estado atual
-- MVP local funcional.
-- Interface redesenhada.
-- 53 testes aprovados localmente no último estado conhecido.
-- Claude Web relatou integração Trello e 67 testes aprovados, mas o push falhou.
-- Conta Trello criada.
+- MVP funcional com Gemini e Trello reais (validados manualmente: leitura, aprovação, rejeição, status e prazo).
+- Histórico em SQLite (`services/history.py`, `syncai.db` ignorado pelo Git, `SYNCAI_DB_PATH` para outro caminho) e seção "Histórico" na interface.
+- 82 testes aprovados localmente; os testes usam bancos SQLite temporários (tests/conftest.py).
 
 ## Próximas etapas
-- Verificar e recuperar integração Trello.
-- Configurar credenciais e testar integração real.
-- SQLite e histórico.
 - Docker e GitHub Actions (opcionais).
 - Validação real, modelo de negócio, propriedade intelectual, KTH e documentação.
 

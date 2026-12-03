@@ -5,13 +5,15 @@ import streamlit as st
 from examples.demo_tasks import DEMO_TASKS
 from models.review import start_review
 from models.tasks import Task
-from review_ui import render_catalog, render_reviews
+from review_ui import render_catalog, render_history, render_reviews
 from services.documents import MAX_DOCUMENT_BYTES, DocumentValidationError, read_txt, validate_text
+from services.history import HistoryError, HistoryStore
 from services.trello import TrelloConfig, TrelloError, TrelloService
 
 _ANALYSIS = "Análise de documentos"
 _REVIEW = "Revisão de sugestões"
 _CATALOG = "Catálogo de tarefas"
+_HISTORY = "Histórico"
 
 
 def _analyze(document: str, tasks: tuple[Task, ...]) -> bool:
@@ -25,10 +27,30 @@ def _analyze(document: str, tasks: tuple[Task, ...]) -> bool:
         st.error(str(error))
         return False
 
-    st.session_state["review_batch"] = start_review(
-        document, report.reviews, tasks, report.limit_reached
-    )
+    batch = start_review(document, report.reviews, tasks, report.limit_reached)
+    st.session_state["review_batch"] = batch
+    # A análise é registrada uma vez, no clique; os reruns só atualizam as mesmas linhas.
+    st.session_state.pop("history_analysis_id", None)
+    try:
+        source = "trello" if st.session_state.get("trello_config") else "simulado"
+        st.session_state["history_analysis_id"] = HistoryStore().record_analysis(batch, source)
+        st.session_state["history_synced"] = batch
+    except HistoryError as error:
+        st.warning(str(error))
     return True
+
+
+def _sync_history() -> None:
+    """Grava decisões e execuções da rodada atual quando ela muda (os reruns não duplicam registros)."""
+    batch = st.session_state.get("review_batch")
+    analysis_id = st.session_state.get("history_analysis_id")
+    if batch is None or analysis_id is None or st.session_state.get("history_synced") is batch:
+        return
+    try:
+        HistoryStore().sync(analysis_id, batch)
+        st.session_state["history_synced"] = batch
+    except HistoryError as error:
+        st.sidebar.warning(str(error))
 
 
 def _save_draft(widget: str, draft: str) -> None:
@@ -177,20 +199,23 @@ def main() -> None:
         st.caption("Assistente de gestão de projetos")
         st.divider()
         section = st.radio(
-            "Navegação", (_ANALYSIS, _REVIEW, _CATALOG), key="section", label_visibility="collapsed"
+            "Navegação", (_ANALYSIS, _REVIEW, _CATALOG, _HISTORY), key="section", label_visibility="collapsed"
         )
         st.divider()
         st.caption("Marco 3 · Engenharia de Software · UNIPAMPA")
 
     tasks = _load_catalog()
+    _sync_history()
     version = st.session_state.setdefault("review_version", 0)
     trello = st.session_state.get("trello_config")
     if section == _ANALYSIS:
         _render_analysis(tasks, version)
     elif section == _REVIEW:
         render_reviews(st.session_state.get("review_batch"), tasks, version, trello)
-    else:
+    elif section == _CATALOG:
         render_catalog(tasks, trello is not None)
+    else:
+        render_history()
 
 
 if __name__ == "__main__":

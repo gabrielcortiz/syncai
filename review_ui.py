@@ -10,6 +10,7 @@ import streamlit as st
 
 from models.review import FieldValue, HumanReview, ReviewBatch
 from models.tasks import ApprovalStatus, Task, TaskField
+from services.history import HistoryError, HistoryStore
 from services.executor import approved_indices, execute_approved
 from services.review import ReviewError, approve_review, check_candidate, edit_review, reject_review
 from services.trello import TrelloConfig, TrelloService
@@ -281,3 +282,59 @@ def render_catalog(tasks: tuple[Task, ...], from_trello: bool = False) -> None:
         for task in tasks
     ]
     st.dataframe(rows, hide_index=True)
+
+
+_HISTORY_STATES = {
+    "pending": "Pendente",
+    "approved": "Aprovada (não executada)",
+    "rejected": "Rejeitada",
+    "executed": "Executada",
+    "failed": "Falha na execução",
+}
+_SOURCES = {"simulado": "Catálogo simulado", "trello": "Trello"}
+
+
+def render_history() -> None:
+    st.title("Histórico")
+    st.caption(
+        "Sugestões registradas em todas as análises, com a decisão humana e o resultado da execução. "
+        "O documento analisado não é armazenado, apenas o trecho usado como evidência."
+    )
+    state_filter, source_filter = st.columns(2)
+    state = state_filter.selectbox("Estado", (_ALL, *_HISTORY_STATES.values()), key="history_state")
+    source = source_filter.selectbox("Origem", (_ALL, *_SOURCES.values()), key="history_source")
+    try:
+        records = HistoryStore().records(
+            next((k for k, v in _HISTORY_STATES.items() if v == state), None),
+            next((k for k, v in _SOURCES.items() if v == source), None),
+        )
+    except HistoryError as error:
+        st.error(str(error))
+        return
+    if not records:
+        st.info("Nenhum registro encontrado.")
+        return
+    st.markdown(f"**{len(records)}** registros")
+    labels = {field.value: label for field, label in _FIELD_LABELS.items()}
+    st.dataframe(
+        [
+            {
+                "Análise": row["analyzed_at"].replace("T", " ")[:16],
+                "Origem": _SOURCES[row["source"]],
+                "Tarefa": f"{row['task_id']} — {row['task_title']}" if row["task_title"] else row["task_id"],
+                "Campo": labels.get(row["field"], row["field"]),
+                "Valor anterior": row["previous_value"] or "—",
+                "Proposta original": row["proposed_value"] or "—",
+                "Valor manual": row["manual_value"] or "—",
+                "Estado": _HISTORY_STATES[row["state"]],
+                "Erro de execução": row["execution_error"] or "—",
+                "Decisão em": (row["decided_at"] or "—").replace("T", " ")[:16],
+                "Execução em": (row["executed_at"] or "—").replace("T", " ")[:16],
+                "Evidência": row["evidence"],
+                "Justificativa": row["justification"],
+                "Alertas": row["alerts"] or "—",
+            }
+            for row in records
+        ],
+        hide_index=True,
+    )
