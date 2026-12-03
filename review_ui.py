@@ -12,6 +12,7 @@ from models.review import FieldValue, HumanReview, ReviewBatch
 from models.tasks import ApprovalStatus, Task, TaskField
 from services.executor import approved_indices, execute_approved
 from services.review import ReviewError, approve_review, check_candidate, edit_review, reject_review
+from services.trello import TrelloConfig, TrelloService
 
 _FIELD_LABELS = {
     TaskField.TITLE: "Título",
@@ -166,20 +167,29 @@ def _render_card(batch: ReviewBatch, review: HumanReview, index: int, version: i
                 st.rerun()
 
 
-def _render_execution(batch: ReviewBatch, tasks: tuple[Task, ...], version: int) -> None:
+def _render_execution(
+    batch: ReviewBatch, tasks: tuple[Task, ...], version: int, trello: TrelloConfig | None
+) -> None:
     selected = approved_indices(batch)
     with st.container(border=True):
         heading, action = st.columns([3, 2], gap="small")
-        heading.subheader("Execução local")
+        heading.subheader("Execução no Trello" if trello else "Execução local")
         heading.markdown(f"**{len(selected)}** aprovadas para aplicar")
         if action.button(
             "Aplicar alterações aprovadas", type="primary", disabled=not selected, key=f"apply-{version}"
         ):
-            updated_tasks, completed = execute_approved(tasks, batch)
+            if trello is None:
+                updated_tasks, completed = execute_approved(tasks, batch)
+            else:
+                with st.spinner("Aplicando alterações no Trello…"), TrelloService(trello) as service:
+                    updated_tasks, completed = execute_approved(tasks, batch, service.apply)
             st.session_state["local_tasks"] = updated_tasks
             st.session_state["review_batch"] = completed
             st.rerun()
-        st.caption("As alterações são aplicadas somente ao catálogo fictício desta sessão.")
+        st.caption(
+            "Cada alteração é gravada no quadro do Trello somente após conferir o valor atual do cartão."
+            if trello else "As alterações são aplicadas somente ao catálogo fictício desta sessão."
+        )
         if selected:
             with st.expander("Alterações selecionadas", expanded=True):
                 for index in selected:
@@ -203,7 +213,9 @@ def _render_execution(batch: ReviewBatch, tasks: tuple[Task, ...], version: int)
                         st.text(f"{_STATUS_LABELS[review.status]} — {_description(review)}")
 
 
-def render_reviews(batch: ReviewBatch | None, tasks: tuple[Task, ...], version: int) -> None:
+def render_reviews(
+    batch: ReviewBatch | None, tasks: tuple[Task, ...], version: int, trello: TrelloConfig | None = None
+) -> None:
     st.title("Revisão de sugestões")
     if batch is None:
         st.info("Analise um documento para iniciar a revisão.")
@@ -231,7 +243,7 @@ def render_reviews(batch: ReviewBatch | None, tasks: tuple[Task, ...], version: 
         st.info("A análise não encontrou alterações confirmadas para as tarefas consultadas.")
         return
 
-    _render_execution(batch, tasks, version)
+    _render_execution(batch, tasks, version, trello)
     heading, controls = st.columns([3, 2], gap="small")
     heading.subheader("Sugestões")
     options = (_ALL, *_STATUS_LABELS.values())
@@ -252,9 +264,12 @@ def render_reviews(batch: ReviewBatch | None, tasks: tuple[Task, ...], version: 
         _render_card(batch, review, index, version)
 
 
-def render_catalog(tasks: tuple[Task, ...]) -> None:
+def render_catalog(tasks: tuple[Task, ...], from_trello: bool = False) -> None:
     st.title("Catálogo de tarefas")
-    st.caption("Catálogo fictício atualizado pelas alterações aplicadas nesta sessão.")
+    st.caption(
+        "Cartões abertos do quadro do Trello. O identificador é o código curto do cartão."
+        if from_trello else "Catálogo fictício atualizado pelas alterações aplicadas nesta sessão."
+    )
     rows = [
         {
             "Identificador": task.id,

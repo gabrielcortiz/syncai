@@ -160,3 +160,18 @@ def test_review_and_local_execution_persist_across_reruns(monkeypatch: pytest.Mo
     assert app.button(key="apply-2").disabled
     assert analyze_mock.call_count == 2
     assert analyze_mock.call_args.args[1][0].status == "Em revisão"
+
+
+def test_catalog_comes_from_trello_when_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    from models.tasks import Task
+    from services.trello import TrelloService
+
+    for name, value in (("TRELLO_API_KEY", "k"), ("TRELLO_API_TOKEN", "t"), ("TRELLO_BOARD_ID", "b")):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(TrelloService, "fetch_tasks", lambda self: (Task("abc123", "Cartão real"),))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
+    app.sidebar.radio(key="section").set_value("Catálogo de tarefas").run()
+
+    assert not app.exception
+    assert app.button(key="reload-trello")
+    assert app.dataframe[0].value["Identificador"].tolist() == ["abc123"]

@@ -7,6 +7,7 @@ from models.review import start_review
 from models.tasks import Task
 from review_ui import render_catalog, render_reviews
 from services.documents import MAX_DOCUMENT_BYTES, DocumentValidationError, read_txt, validate_text
+from services.trello import TrelloConfig, TrelloError, TrelloService
 
 _ANALYSIS = "Análise de documentos"
 _REVIEW = "Revisão de sugestões"
@@ -86,7 +87,8 @@ def _render_analysis(tasks: tuple[Task, ...], version: int) -> None:
                 args=("document_text", "manual_draft"),
             )
 
-        st.caption("A análise envia o texto ao Gemini e usa o catálogo fictício desta sessão.")
+        catalog = "o quadro do Trello" if st.session_state.get("trello_config") else "o catálogo fictício desta sessão"
+        st.caption(f"A análise envia o texto ao Gemini e usa {catalog}.")
         primary, secondary, _ = st.columns([2, 2, 5])
         analyze = primary.button("Analisar com Gemini", key="analyze-document", type="primary")
         validate = secondary.button("Validar documento", key="validate-document")
@@ -125,6 +127,38 @@ def _render_analysis(tasks: tuple[Task, ...], version: int) -> None:
             st.text(preview)
 
 
+def _reload_trello() -> None:
+    for key in ("local_tasks", "review_batch", "active_editor", "review_filter"):
+        st.session_state.pop(key, None)
+    st.session_state["review_version"] = st.session_state.get("review_version", 0) + 1
+
+
+def _load_catalog() -> tuple[Task, ...]:
+    """Usa o quadro do Trello quando configurado no .env; caso contrário, o catálogo fictício."""
+    try:
+        config = TrelloConfig.from_env()
+    except TrelloError as error:
+        st.sidebar.error(str(error))
+        config = None
+    st.session_state["trello_config"] = config
+    if config is None:
+        with st.sidebar:
+            st.caption("Catálogo: demonstração local")
+        return st.session_state.setdefault("local_tasks", DEMO_TASKS)
+
+    with st.sidebar:
+        st.caption("Catálogo: quadro do Trello")
+        st.button("Recarregar do Trello", key="reload-trello", on_click=_reload_trello)
+    if "local_tasks" not in st.session_state:
+        try:
+            with st.spinner("Carregando cartões do Trello…"), TrelloService(config) as service:
+                st.session_state["local_tasks"] = service.fetch_tasks()
+        except TrelloError as error:
+            st.sidebar.error(str(error))
+            return ()
+    return st.session_state["local_tasks"]
+
+
 def main() -> None:
     st.set_page_config(
         page_title="SyncAI", page_icon=":material/sync:", layout="wide",
@@ -144,14 +178,15 @@ def main() -> None:
         st.divider()
         st.caption("Marco 3 · Engenharia de Software · UNIPAMPA")
 
-    tasks = st.session_state.setdefault("local_tasks", DEMO_TASKS)
+    tasks = _load_catalog()
     version = st.session_state.setdefault("review_version", 0)
+    trello = st.session_state.get("trello_config")
     if section == _ANALYSIS:
         _render_analysis(tasks, version)
     elif section == _REVIEW:
-        render_reviews(st.session_state.get("review_batch"), tasks, version)
+        render_reviews(st.session_state.get("review_batch"), tasks, version, trello)
     else:
-        render_catalog(tasks)
+        render_catalog(tasks, trello is not None)
 
 
 if __name__ == "__main__":

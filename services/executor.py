@@ -1,11 +1,22 @@
-"""Aplica decisões explícitas ao catálogo local e devolve os resultados da rodada."""
+"""Aplica decisões explícitas a um catálogo (local ou externo) e devolve os resultados da rodada."""
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 
-from models.review import ExecutionResult, ReviewBatch
+from models.review import ExecutionResult, FieldValue, ReviewBatch
 from models.tasks import ApprovalStatus, Task, TaskField
 from services.review import ReviewError, check_candidate
+
+Applier = Callable[[Task, TaskField, FieldValue], Task]
+
+
+class ApplyError(Exception):
+    """Falha ao gravar uma alteração no destino (por exemplo, no Trello)."""
+
+
+def apply_locally(task: Task, field: TaskField, value: FieldValue) -> Task:
+    return replace(task, **{field.value: value})
 
 
 def approved_indices(batch: ReviewBatch) -> tuple[int, ...]:
@@ -18,7 +29,7 @@ def approved_indices(batch: ReviewBatch) -> tuple[int, ...]:
 
 
 def execute_approved(
-    tasks: tuple[Task, ...], batch: ReviewBatch
+    tasks: tuple[Task, ...], batch: ReviewBatch, apply: Applier = apply_locally
 ) -> tuple[tuple[Task, ...], ReviewBatch]:
     selected = approved_indices(batch)
     if not selected:
@@ -47,8 +58,8 @@ def execute_approved(
             field = suggestion.field.value
             if getattr(task, field) != getattr(review.task_at_review, field):
                 raise ReviewError("O valor atual mudou desde a revisão. Inicie uma nova análise.")
-            catalog[task.id] = replace(task, **{field: review.value})
-        except ReviewError as error:
+            catalog[task.id] = apply(task, suggestion.field, review.value)
+        except (ReviewError, ApplyError) as error:
             results.append(ExecutionResult(index, str(error)))
         else:
             reviews[index] = replace(review, status=ApprovalStatus.EXECUTED)

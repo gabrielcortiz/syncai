@@ -32,7 +32,16 @@ Abra o endereço exibido pelo Streamlit, envie [a ata fictícia](examples/ata_re
 3. Escolha **Aprovar** ou **Rejeitar**. Para aprovar uma proposta com alertas, confirme que os examinou e decidiu prosseguir com o valor em revisão. Uma proposta aprovada ainda pode ser rejeitada antes da aplicação.
 4. Confira a lista selecionada e clique em **Aplicar alterações aprovadas**. O Executor compara cada campo com o valor exibido na revisão, bloqueia propostas aprovadas duplicadas ou conflitantes para o mesmo campo e registra o resultado de cada tentativa. Uma tentativa com falha permanece aprovada com erro registrado. Para reconsiderá-la, inicie uma nova análise.
 
-A execução altera apenas o catálogo fictício da sessão. As decisões, os resultados e o catálogo atualizado são mantidos durante os reruns do Streamlit. Uma nova análise descarta a rodada de revisão anterior e consulta o catálogo atualizado. Revisar e executar usam apenas código local. O estado se perde ao encerrar a sessão, pois esta etapa usa memória e o Trello permanece para uma etapa futura.
+Sem Trello configurado, a execução altera apenas o catálogo fictício da sessão. As decisões, os resultados e o catálogo atualizado são mantidos durante os reruns do Streamlit. Uma nova análise descarta a rodada de revisão anterior e consulta o catálogo atualizado. O estado se perde ao encerrar a sessão, pois as decisões ainda ficam em memória.
+
+## Integração com o Trello
+
+1. Crie um quadro com as listas usadas como status (por exemplo, **A fazer**, **Em andamento** e **Concluído**) e adicione os membros que podem ser responsáveis.
+2. Gere a API key em [Power-Up Admin](https://trello.com/power-ups/admin) (crie um Power-Up e abra a aba **API key**) e, na mesma página, gere o token pelo link **Token**.
+3. Preencha `TRELLO_API_KEY`, `TRELLO_API_TOKEN` e `TRELLO_BOARD_ID` no `.env` local. O ID é o código da URL `trello.com/b/<ID>/...`. Nunca versione esse arquivo.
+4. Reinicie o Streamlit. A barra lateral indica **Catálogo: quadro do Trello** e oferece **Recarregar do Trello**.
+
+O SyncAI lê os cartões abertos do quadro e usa o código curto do cartão como identificador. O nome do cartão é o título, a lista é o status, os membros são o responsável e o prazo é convertido para data no fuso `TRELLO_TIMEZONE` (padrão `America/Sao_Paulo`). Ao aplicar uma alteração aprovada, o Executor relê o cartão e só grava se o campo ainda tiver o valor exibido na revisão. Status e responsável precisam corresponder exatamente a uma lista ou a um membro do quadro. A chave e o token vão no cabeçalho `Authorization`, nunca na URL.
 
 ## Arquitetura
 
@@ -47,7 +56,8 @@ A execução altera apenas o catálogo fictício da sessão. As decisões, os re
 | `services/task_catalog.py` | Busca local de tarefas por ID ou título, somente leitura. |
 | `workflows/analysis.py` e `workflows/orchestrator.py` | Configuração da análise e encaminhamento das propostas à revisão humana. |
 | `review_ui.py` e `services/review.py` | Controles de revisão e validação determinística das decisões. |
-| `services/executor.py` | Aplicação local com verificação do valor atual e registro de sucessos e falhas. Recebe o catálogo e a rodada e devolve ambos atualizados, independentemente da interface e dos agentes. |
+| `services/executor.py` | Aplicação com verificação do valor atual e registro de sucessos e falhas. Recebe o catálogo, a rodada e a função de gravação (local ou Trello) e devolve o catálogo e a rodada atualizados. |
+| `services/trello.py` | Cliente da API REST do Trello: leitura do quadro e gravação de campos aprovados com verificação de conflito. |
 
 Cada agente recebe o documento como dado separado das instruções do sistema. O Analista escolhe a consulta local e só pode propor alterações para tarefas retornadas pela ferramenta. O código exige evidência literal e valida os campos e as datas antes de construir a proposta. O Validador confere localmente a existência da tarefa, a evidência e a redundância. Para as propostas que passam nas verificações locais, o Validador consulta as tarefas correspondentes e avalia o lote em uma única chamada. O próprio código associa cada resposta à proposta pelo índice. A validação semântica usa o contexto do documento para apontar ambiguidades, contradições e valores sem suporte. Uma proposta fundamentada pode ter uma lista de alertas vazia e permanecer pendente de aprovação humana.
 
@@ -61,9 +71,8 @@ Referências oficiais do Gemini sobre [chamadas de funções](https://ai.google.
 python -m pytest -q
 ```
 
-Os testes executam sem chave e sem rede. Eles cobrem entrada e análise de documentos, revisão humana, edições inválidas, conflitos, valores desatualizados, execução única e persistência da interface entre reruns.
+Os testes executam sem chave e sem rede; o Trello é simulado e as variáveis `TRELLO_*` do `.env` são ignoradas. Eles cobrem entrada e análise de documentos, revisão humana, edições inválidas, conflitos, valores desatualizados, execução única e persistência da interface entre reruns.
 
 ## Próximas etapas
 
-- Consultar tarefas do Trello e persistir propostas e decisões em SQLite.
-- Implementar o Executor do Trello e verificar a aprovação humana antes de cada alteração externa.
+- Persistir propostas, decisões e histórico de execuções em SQLite.
